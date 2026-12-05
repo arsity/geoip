@@ -10,7 +10,7 @@ func TestContainerLoopAllowsRemoval(t *testing.T) {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
 			c := NewContainer()
 			for i := 0; i < count; i++ {
-				if err := c.Add(NewEntry(fmt.Sprintf("AS%d", i))); err != nil {
+				if err := c.Add(entryWithPrefix(t, fmt.Sprintf("AS%d", i), fmt.Sprintf("10.%d.%d.0/24", i/256, i%256))); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -33,11 +33,11 @@ func TestContainerLoopAllowsRemoval(t *testing.T) {
 
 func TestContainerLoopSnapshotsBeforeReturning(t *testing.T) {
 	c := NewContainer()
-	if err := c.Add(NewEntry("ORIGINAL")); err != nil {
+	if err := c.Add(entryWithPrefix(t, "ORIGINAL", "192.0.2.0/24")); err != nil {
 		t.Fatal(err)
 	}
 	entries := c.Loop()
-	if err := c.Add(NewEntry("ADDED-LATER")); err != nil {
+	if err := c.Add(entryWithPrefix(t, "ADDED-LATER", "198.51.100.0/24")); err != nil {
 		t.Fatal(err)
 	}
 	count := 0
@@ -50,4 +50,14 @@ func TestContainerLoopSnapshotsBeforeReturning(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("snapshot has %d entries, want 1", count)
 	}
+}
+
+// Container.Add drops entries without any prefix, so test entries need one.
+func entryWithPrefix(t *testing.T, name, cidr string) Entry {
+	t.Helper()
+	entry := NewEntry(name)
+	if err := entry.AddPrefix(cidr); err != nil {
+		t.Fatal(err)
+	}
+	return entry
 }

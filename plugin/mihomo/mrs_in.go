@@ -60,6 +60,9 @@ func NewMRSIn(action lib.Action, opts ...lib.InputOption) (lib.InputConverter, e
 	if m.Name == "" && m.URI == "" && m.InputDir == "" {
 		return nil, fmt.Errorf("❌ [type %s | action %s] missing name or uri or inputDir", m.Type, m.Action)
 	}
+	if m.InputDir != "" && (m.Name != "" || m.URI != "") {
+		return nil, fmt.Errorf("❌ [type %s | action %s] inputDir is not allowed to be used with name or uri", m.Type, m.Action)
+	}
 
 	if (m.Name != "" && m.URI == "") || (m.Name == "" && m.URI != "") {
 		return nil, fmt.Errorf("❌ [type %s | action %s] name and uri must be specified together", m.Type, m.Action)
@@ -137,7 +140,7 @@ func (m *mrs_in) GetDescription() string {
 }
 
 func (m *mrs_in) Input(container lib.Container) (lib.Container, error) {
-	entries := make(map[string]*lib.Entry)
+	entries := make(map[string]lib.Entry)
 	var err error
 
 	switch {
@@ -182,7 +185,7 @@ func (m *mrs_in) Input(container lib.Container) (lib.Container, error) {
 	return container, nil
 }
 
-func (m *mrs_in) walkDir(dir string, entries map[string]*lib.Entry) error {
+func (m *mrs_in) walkDir(dir string, entries map[string]lib.Entry) error {
 	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -201,7 +204,7 @@ func (m *mrs_in) walkDir(dir string, entries map[string]*lib.Entry) error {
 	return err
 }
 
-func (m *mrs_in) walkLocalFile(path, name string, entries map[string]*lib.Entry) error {
+func (m *mrs_in) walkLocalFile(path, name string, entries map[string]lib.Entry) error {
 	entryName := ""
 	name = strings.TrimSpace(name)
 	if name != "" {
@@ -239,7 +242,7 @@ func (m *mrs_in) walkLocalFile(path, name string, entries map[string]*lib.Entry)
 	return nil
 }
 
-func (m *mrs_in) walkRemoteFile(url, name string, entries map[string]*lib.Entry) error {
+func (m *mrs_in) walkRemoteFile(url, name string, entries map[string]lib.Entry) error {
 	body, err := lib.GetRemoteURLReader(url)
 	if err != nil {
 		return err
@@ -253,7 +256,7 @@ func (m *mrs_in) walkRemoteFile(url, name string, entries map[string]*lib.Entry)
 	return nil
 }
 
-func (m *mrs_in) generateEntries(name string, reader io.Reader, entries map[string]*lib.Entry) error {
+func (m *mrs_in) generateEntries(name string, reader io.Reader, entries map[string]lib.Entry) error {
 	name = strings.ToUpper(name)
 
 	if len(m.Want) > 0 && !m.Want[name] {
@@ -279,7 +282,7 @@ func (m *mrs_in) generateEntries(name string, reader io.Reader, entries map[stri
 	return nil
 }
 
-func (m *mrs_in) parseMRS(data []byte, entry *lib.Entry) error {
+func (m *mrs_in) parseMRS(data []byte, entry lib.Entry) error {
 	reader, err := zstd.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return err

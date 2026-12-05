@@ -9,21 +9,21 @@ import (
 )
 
 type Container interface {
-	GetEntry(name string) (*Entry, bool)
+	GetEntry(name string) (Entry, bool)
 	Len() int
-	Add(entry *Entry, opts ...IgnoreIPOption) error
-	Remove(entry *Entry, rCase CaseRemove, opts ...IgnoreIPOption) error
-	Loop() <-chan *Entry
+	Add(entry Entry, opts ...IgnoreIPOption) error
+	Remove(entry Entry, rCase CaseRemove, opts ...IgnoreIPOption) error
+	Loop() <-chan Entry
 	Lookup(ipOrCidr string, searchList ...string) ([]string, bool, error)
 }
 
 type container struct {
-	entries map[string]*Entry
+	entries map[string]Entry
 }
 
 func NewContainer() Container {
 	return &container{
-		entries: make(map[string]*Entry),
+		entries: make(map[string]Entry),
 	}
 }
 
@@ -31,11 +31,17 @@ func (c *container) isValid() bool {
 	return c.entries != nil
 }
 
-func (c *container) GetEntry(name string) (*Entry, bool) {
+func (c *container) GetEntry(name string) (Entry, bool) {
 	if !c.isValid() {
 		return nil, false
 	}
-	val, ok := c.entries[strings.ToUpper(strings.TrimSpace(name))]
+
+	name = normalizeEntryName(name)
+	if name == "" {
+		return nil, false
+	}
+
+	val, ok := c.entries[name]
 	if !ok {
 		return nil, false
 	}
@@ -49,13 +55,10 @@ func (c *container) Len() int {
 	return len(c.entries)
 }
 
-func (c *container) Loop() <-chan *Entry {
-	// Snapshot the entry pointers before returning: callers such as Cutter
-	// remove map entries while consuming this channel. Iterating the live map
-	// in a producer goroutine races with those removals. A complete buffer also
-	// avoids a stranded producer when a caller stops consuming early.
-	// This does not make concurrent calls to other Container methods safe.
-	ch := make(chan *Entry, len(c.entries))
+func (c *container) Loop() <-chan Entry {
+	// Fill the buffered channel synchronously before returning: callers such as
+	// Cutter remove map entries while consuming it.
+	ch := make(chan Entry, len(c.entries))
 	for _, val := range c.entries {
 		ch <- val
 	}
@@ -63,7 +66,16 @@ func (c *container) Loop() <-chan *Entry {
 	return ch
 }
 
-func (c *container) Add(entry *Entry, opts ...IgnoreIPOption) error {
+func (c *container) Add(entry Entry, opts ...IgnoreIPOption) error {
+	if isNilEntry(entry) {
+		return ErrInvalidEntry
+	}
+	name := normalizeEntryName(entry.GetName())
+	if name == "" {
+		return ErrInvalidEntryName
+	}
+	originalEntry, found := c.GetEntry(name)
+
 	var ignoreIPType IPType
 	for _, opt := range opts {
 		if opt != nil {
@@ -71,77 +83,38 @@ func (c *container) Add(entry *Entry, opts ...IgnoreIPOption) error {
 		}
 	}
 
-	name := entry.GetName()
-	val, found := c.GetEntry(name)
-
 	switch found {
 	case true:
-		var ipv4set, ipv6set *netipx.IPSet
-		var err4, err6 error
-		if entry.hasIPv4Builder() {
-			ipv4set, err4 = entry.ipv4Builder.IPSet()
-			if err4 != nil {
-				return err4
-			}
+		if err := originalEntry.AddPrefixesFromEntry(entry, opts...); err != nil {
+			return err
 		}
-		if entry.hasIPv6Builder() {
-			ipv6set, err6 = entry.ipv6Builder.IPSet()
-			if err6 != nil {
-				return err6
-			}
-		}
-		switch ignoreIPType {
-		case IPv4:
-			if ipv6set != nil {
-				if !val.hasIPv6Builder() {
-					val.ipv6Builder = new(netipx.IPSetBuilder)
-				}
-				val.ipv6Builder.AddSet(ipv6set)
-				val.ipv6Set = nil
-			}
-		case IPv6:
-			if ipv4set != nil {
-				if !val.hasIPv4Builder() {
-					val.ipv4Builder = new(netipx.IPSetBuilder)
-				}
-				val.ipv4Builder.AddSet(ipv4set)
-				val.ipv4Set = nil
-			}
-		default:
-			if ipv4set != nil {
-				if !val.hasIPv4Builder() {
-					val.ipv4Builder = new(netipx.IPSetBuilder)
-				}
-				val.ipv4Builder.AddSet(ipv4set)
-				val.ipv4Set = nil
-			}
-			if ipv6set != nil {
-				if !val.hasIPv6Builder() {
-					val.ipv6Builder = new(netipx.IPSetBuilder)
-				}
-				val.ipv6Builder.AddSet(ipv6set)
-				val.ipv6Set = nil
-			}
-		}
+		c.entries[name] = originalEntry
 
 	case false:
 		switch ignoreIPType {
 		case IPv4:
-			entry.ipv4Builder = nil
-			entry.ipv4Set = nil
+			entry.SetIPv4Builder(nil)
 		case IPv6:
-			entry.ipv6Builder = nil
-			entry.ipv6Set = nil
+			entry.SetIPv6Builder(nil)
 		}
-		c.entries[name] = entry
+
+		if entry.HasIPv4Builder() || entry.HasIPv6Builder() {
+			c.entries[name] = entry
+		}
 	}
 
 	return nil
 }
 
-func (c *container) Remove(entry *Entry, rCase CaseRemove, opts ...IgnoreIPOption) error {
-	name := entry.GetName()
-	val, found := c.GetEntry(name)
+func (c *container) Remove(entry Entry, rCase CaseRemove, opts ...IgnoreIPOption) error {
+	if isNilEntry(entry) {
+		return ErrInvalidEntry
+	}
+	name := normalizeEntryName(entry.GetName())
+	if name == "" {
+		return ErrInvalidEntryName
+	}
+	originalEntry, found := c.GetEntry(name)
 	if !found {
 		return fmt.Errorf("entry %s not found", name)
 	}
@@ -155,63 +128,33 @@ func (c *container) Remove(entry *Entry, rCase CaseRemove, opts ...IgnoreIPOptio
 
 	switch rCase {
 	case CaseRemovePrefix:
-		var ipv4set, ipv6set *netipx.IPSet
-		var err4, err6 error
-		if entry.hasIPv4Builder() {
-			ipv4set, err4 = entry.ipv4Builder.IPSet()
-			if err4 != nil {
-				return err4
-			}
+		if err := originalEntry.RemovePrefixesFromEntry(entry, opts...); err != nil {
+			return err
 		}
-		if entry.hasIPv6Builder() {
-			ipv6set, err6 = entry.ipv6Builder.IPSet()
-			if err6 != nil {
-				return err6
-			}
-		}
-
-		switch ignoreIPType {
-		case IPv4:
-			if ipv6set != nil {
-				if !val.hasIPv6Builder() {
-					val.ipv6Builder = new(netipx.IPSetBuilder)
-				}
-				val.ipv6Builder.RemoveSet(ipv6set)
-				val.ipv6Set = nil
-			}
-		case IPv6:
-			if ipv4set != nil {
-				if !val.hasIPv4Builder() {
-					val.ipv4Builder = new(netipx.IPSetBuilder)
-				}
-				val.ipv4Builder.RemoveSet(ipv4set)
-				val.ipv4Set = nil
-			}
-		default:
-			if ipv4set != nil {
-				if !val.hasIPv4Builder() {
-					val.ipv4Builder = new(netipx.IPSetBuilder)
-				}
-				val.ipv4Builder.RemoveSet(ipv4set)
-				val.ipv4Set = nil
-			}
-			if ipv6set != nil {
-				if !val.hasIPv6Builder() {
-					val.ipv6Builder = new(netipx.IPSetBuilder)
-				}
-				val.ipv6Builder.RemoveSet(ipv6set)
-				val.ipv6Set = nil
-			}
+		if !originalEntry.HasIPv4Builder() && !originalEntry.HasIPv6Builder() {
+			delete(c.entries, name)
+		} else {
+			c.entries[name] = originalEntry
 		}
 
 	case CaseRemoveEntry:
 		switch ignoreIPType {
 		case IPv4:
-			val.ipv6Builder = nil
-			val.ipv6Set = nil
+			if originalEntry.HasIPv4Builder() {
+				originalEntry.SetIPv6Builder(nil)
+				c.entries[name] = originalEntry
+			} else {
+				delete(c.entries, name)
+			}
+
 		case IPv6:
-			val.ipv4Builder = nil
-			val.ipv4Set = nil
+			if originalEntry.HasIPv6Builder() {
+				originalEntry.SetIPv4Builder(nil)
+				c.entries[name] = originalEntry
+			} else {
+				delete(c.entries, name)
+			}
+
 		default:
 			delete(c.entries, name)
 		}
@@ -224,41 +167,43 @@ func (c *container) Remove(entry *Entry, rCase CaseRemove, opts ...IgnoreIPOptio
 }
 
 func (c *container) Lookup(ipOrCidr string, searchList ...string) ([]string, bool, error) {
-	switch strings.Contains(ipOrCidr, "/") {
-	case true: // CIDR
+	var addr netip.Addr
+	var addrOrPrefix any
+
+	if strings.Contains(ipOrCidr, "/") { // CIDR
 		prefix, err := netip.ParsePrefix(ipOrCidr)
 		if err != nil {
 			return nil, false, err
 		}
-		addr := prefix.Addr().Unmap()
-		switch {
-		case addr.Is4():
-			return c.lookup(prefix, IPv4, searchList...)
-		case addr.Is6():
-			return c.lookup(prefix, IPv6, searchList...)
+		addr = prefix.Addr()
+		if addr.Is4In6() { // IPv4-mapped IPv6 CIDR
+			if prefix.Bits() < 96 {
+				return nil, false, ErrInvalidCIDR
+			}
+			addr = addr.Unmap()
+			prefix = netip.PrefixFrom(addr, prefix.Bits()-96)
 		}
-
-	case false: // IP
-		addr, err := netip.ParseAddr(ipOrCidr)
+		addrOrPrefix = prefix
+	} else { // IP
+		var err error
+		addr, err = netip.ParseAddr(ipOrCidr)
 		if err != nil {
 			return nil, false, err
 		}
 		addr = addr.Unmap()
-		switch {
-		case addr.Is4():
-			return c.lookup(addr, IPv4, searchList...)
-		case addr.Is6():
-			return c.lookup(addr, IPv6, searchList...)
-		}
+		addrOrPrefix = addr
 	}
 
-	return nil, false, nil
+	if addr.Is4() {
+		return c.lookup(addrOrPrefix, IPv4, searchList...)
+	}
+	return c.lookup(addrOrPrefix, IPv6, searchList...)
 }
 
 func (c *container) lookup(addrOrPrefix any, iptype IPType, searchList ...string) ([]string, bool, error) {
 	searchMap := make(map[string]bool)
 	for _, name := range searchList {
-		if name = strings.ToUpper(strings.TrimSpace(name)); name != "" {
+		if name = normalizeEntryName(name); name != "" {
 			searchMap[name] = true
 		}
 	}
@@ -266,8 +211,9 @@ func (c *container) lookup(addrOrPrefix any, iptype IPType, searchList ...string
 	isfound := false
 	result := make([]string, 0, 8)
 
-	for entry := range c.Loop() {
-		if len(searchMap) > 0 && !searchMap[entry.GetName()] {
+	for _, entry := range c.entries {
+		name := normalizeEntryName(entry.GetName())
+		if len(searchMap) > 0 && !searchMap[name] {
 			continue
 		}
 
@@ -275,12 +221,12 @@ func (c *container) lookup(addrOrPrefix any, iptype IPType, searchList ...string
 		var err error
 		switch iptype {
 		case IPv4:
-			if !entry.hasIPv4Builder() {
+			if !entry.HasIPv4Builder() {
 				continue
 			}
 			ipset, err = entry.GetIPv4Set()
 		case IPv6:
-			if !entry.hasIPv6Builder() {
+			if !entry.HasIPv6Builder() {
 				continue
 			}
 			ipset, err = entry.GetIPv6Set()
@@ -294,12 +240,12 @@ func (c *container) lookup(addrOrPrefix any, iptype IPType, searchList ...string
 		case netip.Prefix:
 			if found := ipset.ContainsPrefix(addrOrPrefix); found {
 				isfound = true
-				result = append(result, entry.GetName())
+				result = append(result, name)
 			}
 		case netip.Addr:
 			if found := ipset.Contains(addrOrPrefix); found {
 				isfound = true
-				result = append(result, entry.GetName())
+				result = append(result, name)
 			}
 		}
 	}
