@@ -185,7 +185,7 @@ func (m *mrs_out) filterAndSortList(container lib.Container) []string {
 	return list
 }
 
-func (m *mrs_out) generate(entry *lib.Entry) error {
+func (m *mrs_out) generate(entry lib.Entry) error {
 	ipRanges, err := entry.MarshalIPRange(lib.GetIgnoreIPType(m.OnlyIPType))
 	if err != nil {
 		return err
@@ -229,7 +229,11 @@ func (m *mrs_out) convertToMrs(ipRanges []netipx.IPRange, w io.Writer) (err erro
 	if err != nil {
 		return err
 	}
-	defer encoder.Close()
+	defer func() {
+		if closeErr := encoder.Close(); err == nil {
+			err = closeErr
+		}
+	}()
 
 	// header
 	_, err = encoder.Write(mrsMagicBytes[:])

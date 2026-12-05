@@ -83,7 +83,7 @@ func (d remoteDownloader) once(ctx context.Context, rawURL string) (io.ReadClose
 		retry := resp.StatusCode == 408 || resp.StatusCode == 429 ||
 			resp.StatusCode == 500 || resp.StatusCode == 502 ||
 			resp.StatusCode == 503 || resp.StatusCode == 504
-		return nil, retry, resp.Header.Get("Retry-After"), fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, retry, resp.Header.Get("Retry-After"), fmt.Errorf("http status code %d", resp.StatusCode)
 	}
 	file, err := os.CreateTemp(d.tempDir, "geoip-download-*")
 	if err != nil {

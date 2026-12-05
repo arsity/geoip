@@ -215,7 +215,7 @@
 ```jsonc
 {
   "type": "dbipCountryMMDB",
-  "action": "remove",                    // 添加 IP 地址
+  "action": "remove",                    // 移除 IP 地址
   "args": {
     "uri": "https://example.com/my.mmdb",
     "wantedList": ["cn", "us", "jp"],    // 只移除名为 cn、us、jp 这三个类别的 IPv4 地址
@@ -267,7 +267,7 @@
 ```jsonc
 {
   "type": "ipinfoCountryMMDB",
-  "action": "remove",                    // 添加 IP 地址
+  "action": "remove",                    // 移除 IP 地址
   "args": {
     "uri": "https://example.com/my.mmdb",
     "wantedList": ["cn", "us", "jp"],    // 只移除名为 cn、us、jp 这三个类别的 IPv4 地址
@@ -594,7 +594,7 @@
 ```jsonc
 {
   "type": "maxmindMMDB",
-  "action": "remove",                    // 添加 IP 地址
+  "action": "remove",                    // 移除 IP 地址
   "args": {
     "uri": "https://example.com/my.mmdb",
     "wantedList": ["cn", "us", "jp"],    // 只移除名为 cn、us、jp 这三个类别的 IPv4 地址
@@ -656,7 +656,7 @@
 - **args**：（可选）
   - **onlyIPType**：（可选）只处理的 IP 地址类型，值为 `ipv4` 或 `ipv6`
 
-> `private` 默认添加或移除的 CIDR 地址，见 [private.go](https://github.com/Loyalsoldier/geoip/blob/HEAD/plugin/special/private.go#L16-L36)
+> `private` 默认添加或移除的 CIDR 地址，见 [private.go](https://github.com/Loyalsoldier/geoip/blob/HEAD/plugin/special/private.go#L22-L51)
 
 ```jsonc
 {
@@ -1165,7 +1165,7 @@
   "args": {
     "outputName": "Country.mmdb",      // 输出文件名为 Country.mmdb
     "overwriteList": ["cn", "google"], // 确保 cn、google 类别最后写入，且 google 比 cn 后写入
-    "onlyIPType": "ipv4"               // 只输出 cn、private 类别的 IPv4 地址
+    "onlyIPType": "ipv4"               // 只输出 IPv4 地址
   }
 }
 ```
@@ -1282,7 +1282,7 @@
   "args": {
     "outputName": "Country.mmdb",      // 输出文件名为 Country.mmdb
     "overwriteList": ["cn", "google"], // 确保 cn、google 类别最后写入，且 google 比 cn 后写入
-    "onlyIPType": "ipv4"               // 只输出 cn、private 类别的 IPv4 地址
+    "onlyIPType": "ipv4"               // 只输出 IPv4 地址
   }
 }
 ```
@@ -1428,7 +1428,7 @@
   "args": {
     "outputName": "Country.mmdb",      // 输出文件名为 Country.mmdb
     "overwriteList": ["cn", "google"], // 确保 cn、google 类别最后写入，且 google 比 cn 后写入
-    "onlyIPType": "ipv4"               // 只输出 cn、private 类别的 IPv4 地址
+    "onlyIPType": "ipv4"               // 只输出 IPv4 地址
   }
 }
 ```

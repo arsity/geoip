@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Loyalsoldier/geoip/lib"
@@ -32,10 +33,10 @@ func init() {
 
 func newIPInfoLiteASNCSVIn(action lib.Action, data json.RawMessage) (lib.InputConverter, error) {
 	var tmp struct {
-		URI          string                 `json:"uri"`
-		Want         lib.WantedListExtended `json:"wantedList"`
-		MetadataList map[string][]string    `json:"metadataList"`
-		OnlyIPType   lib.IPType             `json:"onlyIPType"`
+		URI          string                   `json:"uri"`
+		Want         GeoLite2ASNCSVWantedList `json:"wantedList"`
+		MetadataList map[string][]string      `json:"metadataList"`
+		OnlyIPType   lib.IPType               `json:"onlyIPType"`
 	}
 
 	if len(data) > 0 {
@@ -51,7 +52,21 @@ func newIPInfoLiteASNCSVIn(action lib.Action, data json.RawMessage) (lib.InputCo
 	// Filter want list
 	wantList := make(map[string][]string) // map[asn][]listname or map[asn][]asn
 
-	for list, asnList := range tmp.Want.TypeMap {
+	wantMap := make(map[string][]string, len(tmp.Want.TypeMapStr)+len(tmp.Want.TypeMapNum))
+	for list, asnList := range tmp.Want.TypeMapStr {
+		wantMap[list] = append(wantMap[list], asnList...)
+	}
+	for list, asnList := range tmp.Want.TypeMapNum {
+		for _, asn := range asnList {
+			wantMap[list] = append(wantMap[list], strconv.FormatUint(uint64(asn), 10))
+		}
+	}
+	wantSlice := append([]string{}, tmp.Want.TypeSliceStr...)
+	for _, asn := range tmp.Want.TypeSliceNum {
+		wantSlice = append(wantSlice, strconv.FormatUint(uint64(asn), 10))
+	}
+
+	for list, asnList := range wantMap {
 		list = strings.ToUpper(strings.TrimSpace(list))
 		if list == "" {
 			continue
@@ -72,7 +87,7 @@ func newIPInfoLiteASNCSVIn(action lib.Action, data json.RawMessage) (lib.InputCo
 		}
 	}
 
-	for _, asn := range tmp.Want.TypeSlice {
+	for _, asn := range wantSlice {
 		asn = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(asn)), "as")
 		if asn == "" {
 			continue
@@ -131,7 +146,7 @@ func (g *IPInfoLiteASNCSVIn) GetDescription() string {
 }
 
 func (g *IPInfoLiteASNCSVIn) Input(container lib.Container) (lib.Container, error) {
-	entries := make(map[string]*lib.Entry)
+	entries := make(map[string]lib.Entry)
 
 	if err := g.process(g.URI, entries); err != nil {
 		return nil, err
@@ -161,9 +176,9 @@ func (g *IPInfoLiteASNCSVIn) Input(container lib.Container) (lib.Container, erro
 	return container, nil
 }
 
-func (g *IPInfoLiteASNCSVIn) process(file string, entries map[string]*lib.Entry) error {
+func (g *IPInfoLiteASNCSVIn) process(file string, entries map[string]lib.Entry) error {
 	if entries == nil {
-		entries = make(map[string]*lib.Entry)
+		entries = make(map[string]lib.Entry)
 	}
 
 	var f io.ReadCloser
@@ -277,7 +292,7 @@ func matchIPInfoASNMetadata(pattern string, asDomain string, asName string) bool
 	return strings.Contains(asDomain, pattern) || strings.Contains(asName, pattern)
 }
 
-func addPrefixToEntries(entries map[string]*lib.Entry, listName string, prefix string) error {
+func addPrefixToEntries(entries map[string]lib.Entry, listName string, prefix string) error {
 	entry, got := entries[listName]
 	if !got {
 		entry = lib.NewEntry(listName)

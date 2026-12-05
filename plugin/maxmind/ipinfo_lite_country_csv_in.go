@@ -86,7 +86,7 @@ func (g *IPInfoLiteCountryCSVIn) GetDescription() string {
 }
 
 func (g *IPInfoLiteCountryCSVIn) Input(container lib.Container) (lib.Container, error) {
-	entries := make(map[string]*lib.Entry)
+	entries := make(map[string]lib.Entry)
 
 	if err := g.process(g.URI, entries); err != nil {
 		return nil, err
@@ -116,9 +116,9 @@ func (g *IPInfoLiteCountryCSVIn) Input(container lib.Container) (lib.Container, 
 	return container, nil
 }
 
-func (g *IPInfoLiteCountryCSVIn) process(file string, entries map[string]*lib.Entry) error {
+func (g *IPInfoLiteCountryCSVIn) process(file string, entries map[string]lib.Entry) error {
 	if entries == nil {
-		entries = make(map[string]*lib.Entry)
+		entries = make(map[string]lib.Entry)
 	}
 
 	var f io.ReadCloser

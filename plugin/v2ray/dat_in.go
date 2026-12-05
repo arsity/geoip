@@ -114,7 +114,7 @@ func (g *geoip_dat_in) GetDescription() string {
 }
 
 func (g *geoip_dat_in) Input(container lib.Container) (lib.Container, error) {
-	entries := make(map[string]*lib.Entry)
+	entries := make(map[string]lib.Entry)
 	var err error
 
 	switch {
@@ -152,7 +152,7 @@ func (g *geoip_dat_in) Input(container lib.Container) (lib.Container, error) {
 	return container, nil
 }
 
-func (g *geoip_dat_in) walkLocalFile(path string, entries map[string]*lib.Entry) error {
+func (g *geoip_dat_in) walkLocalFile(path string, entries map[string]lib.Entry) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
@@ -166,7 +166,7 @@ func (g *geoip_dat_in) walkLocalFile(path string, entries map[string]*lib.Entry)
 	return nil
 }
 
-func (g *geoip_dat_in) walkRemoteFile(url string, entries map[string]*lib.Entry) error {
+func (g *geoip_dat_in) walkRemoteFile(url string, entries map[string]lib.Entry) error {
 	body, err := lib.GetRemoteURLReader(url)
 	if err != nil {
 		return err
@@ -180,7 +180,7 @@ func (g *geoip_dat_in) walkRemoteFile(url string, entries map[string]*lib.Entry)
 	return nil
 }
 
-func (g *geoip_dat_in) generateEntries(reader io.Reader, entries map[string]*lib.Entry) error {
+func (g *geoip_dat_in) generateEntries(reader io.Reader, entries map[string]lib.Entry) error {
 	geoipBytes, err := io.ReadAll(reader)
 	if err != nil {
 		return err
@@ -208,7 +208,7 @@ func (g *geoip_dat_in) generateEntries(reader io.Reader, entries map[string]*lib
 			bits := v2rayCIDR.GetPrefix()
 			addr, ok := netip.AddrFromSlice(ip)
 			if !ok {
-				return fmt.Errorf("invalid IP in list %s: %s", name, ip)
+				return fmt.Errorf("invalid IP in list %s: %v", name, ip)
 			}
 			if addr.Is4In6() && bits <= 32 {
 				addr = addr.Unmap()
